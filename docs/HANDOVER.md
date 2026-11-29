@@ -45,9 +45,12 @@ nabu 原厂 `system.img` 里的 VNDK 库，补上就能全绿（注入链路已�
       -f rom_sha256=a881da419ade07a9168c61bd2540da6d4da66d27092a40a90288e759121802c8 \
       -f vndk_image_url=<nabu system.img 直链>
    ```
-   CI 会下载它、用 `fsck.erofs` 解包、把 `lib64|lib/vndk-*` 摊平成 `--vndk-from` 认的布局，
-   再交给 `04 port`。**只接受裸镜像或 sparse 镜像**（`erofs`/`ext4`/`f2fs`/`sparse`）——
-   给 fastboot 的 tgz 整包会报"不支持的镜像格式"，需要先解出里面的 `system.img`。
+   CI 会下载它、解出 system 分区、把 `lib64|lib/vndk-*`（含 `vndk-sp-*`）摊平成
+   `--vndk-from` 认的布局，再交给 `04 port`。**接受的输入**（按省事程度排序）：
+   1. nabu 的 **OTA zip**（内含 `payload.bin`）—— 用 payload-dumper-go 解出 system；
+   2. **裸 `system.img`**（erofs / ext4 / f2fs）；
+   3. **sparse 的 `system.img`**（fastboot 包里的分区镜像多是这种，会自动展开）。
+   不收 fastboot 的 tgz 整包与 `super.img`：拆超级分区需要 lpunpack，CI 里没装。
    成功标志：`07 verify` 全绿（`out/package/` 里 `system.img`/`system_ext.img`
    + `product.img.part-*` + `MANIFEST.json` + `SHA256SUMS`）。
 2. **复跑 `profile=minimal`，验证 `pkgscan` 修复并校准清单**：run #7 第一次真跑 minimal，

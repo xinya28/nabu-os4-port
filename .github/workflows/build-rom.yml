@@ -172,20 +172,45 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/lib.sh
-          # 04 的 --vndk-from 期望 "<dir>/lib64/vndk-<ver>"，而 system.img 解出来
-          # 通常还带一层顶层 system/，所以这里摊平成 04 认的布局。
-          fetch "$VNDK_URL" work/scratch/nabu_system.img
-          fs="$(detect_fs work/scratch/nabu_system.img)"
-          echo "nabu system.img 格式：$fs" >&2
+          # 三种输入都接受，挑最省事的给：
+          #   1) OTA zip（内含 payload.bin）—— 用 payload-dumper-go 直接解出 system
+          #   2) 裸 system.img（erofs / ext4 / f2fs）
+          #   3) sparse 的 system.img
+          # 不接受 super.img / fastboot tgz：拆超级分区要 lpunpack，CI 里没装。
+          url_path="${VNDK_URL%%\?*}"
+          src="work/scratch/nabu_$(basename "$url_path")"
+          fetch "$VNDK_URL" "$src"
+          case "$src" in
+            *.zip)
+              need_cmd unzip
+              PDG="$TOOLS_DIR/bin/payload-dumper-go"
+              [ -x "$PDG" ] || die "需要 payload-dumper-go：先跑 scripts/00_preflight.sh --install"
+              info "从 OTA zip 解 payload.bin，再只解 system 分区"
+              mkdir -p work/scratch/nabu_ota work/scratch/nabu_img
+              unzip -o -j "$src" 'payload.bin' -d work/scratch/nabu_ota >/dev/null \
+                || die "这个 zip 里没有 payload.bin（是 fastboot 包而不是 OTA？）"
+              "$PDG" -o work/scratch/nabu_img -c "$(nproc)" -p system \
+                work/scratch/nabu_ota/payload.bin || die "payload-dumper-go 解 system 失败"
+              img="work/scratch/nabu_img/system.img"
+              ;;
+            *.tgz|*.tar.gz)
+              die "给的是 fastboot tgz 整包：里面的 super.img 需要 lpunpack 才能拆出 system。
+      改用 OTA zip（内含 payload.bin），或自己解出 system.img 再传。" ;;
+            *)
+              img="$src" ;;
+          esac
+          [ -f "$img" ] || die "没拿到 system 镜像：$img"
+
+          fs="$(detect_fs "$img")"
+          echo "nabu system 镜像格式：$fs" >&2
           if [ "$fs" = "sparse" ]; then
             # fastboot 包里的分区镜像多半是 sparse，不展开的话 extract_image 直接拒绝
-            unsparse work/scratch/nabu_system.img work/scratch/nabu_system.raw.img
-            fs="$(detect_fs work/scratch/nabu_system.raw.img)"
+            unsparse "$img" work/scratch/nabu_system.raw.img
+            img="work/scratch/nabu_system.raw.img"
+            fs="$(detect_fs "$img")"
             echo "展开后格式：$fs" >&2
-            extract_image work/scratch/nabu_system.raw.img "$fs" work/nabu_fw
-          else
-            extract_image work/scratch/nabu_system.img "$fs" work/nabu_fw
           fi
+          extract_image "$img" "$fs" work/nabu_fw
           mkdir -p work/nabu_vndk
           n=0
           for abi in lib64 lib; do
@@ -195,7 +220,7 @@ jobs:
               n=$((n + 1))
             done < <(find work/nabu_fw -type d -path "*/$abi/vndk-*" -print0)
           done
-          [ "$n" -gt 0 ] || { echo "nabu system.img 里没有 vndk-* 目录，检查 vndk_image_url" >&2; exit 1; }
+          [ "$n" -gt 0 ] || die "拿到的是 Android 13 / VNDK 33 的 nabu system 吗？里面没有 vndk-* 目录。"
           echo "抽出 $n 个 vndk 目录：" >&2
           ls -d work/nabu_vndk/*/vndk-* >&2
           echo "dir=work/nabu_vndk" >> "$GITHUB_OUTPUT"
