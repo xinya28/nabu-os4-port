@@ -79,7 +79,7 @@ python3 "$REPO_ROOT/tools/propset.py" --file "$TMP/build.prop" \
   --table "$REPO_ROOT/port/props/nabu.prop" --overwrite --report "$TMP/p.tsv" 2>/dev/null
 check grep -q '^ro.product.device=nabu$' "$TMP/build.prop"
 check grep -q '^ro.existing=keepme$' "$TMP/build.prop"
-check grep -q '^ro.vndk.version=33$' "$TMP/build.prop"
+check grep -q '^ro.board.api_level=33$' "$TMP/build.prop"
 check grep -q $'^replaced\tro.product.device' "$TMP/p.tsv"
 
 # 不 overwrite 时不能改已有值

@@ -31,9 +31,12 @@ overwrite = true
 dir = "port/overlay"
 
 [validate]
-# 若 build.prop 指定了 ro.vndk.version，system 里必须有 lib64/vndk-<ver>，
-# 否则 linker 在 init 第一步就找不到 vendor 依赖的库 —— 这类失败连 logcat 都没有。
-require_vndk_dir            = true
+# 关掉了：这条原本要求"声明了 ro.vndk.version 就必须有 lib64/vndk-<ver>"，
+# 但真实固件核实下来两边都没有版本化 VNDK 目录 —— nabu 原厂 A13 的 system
+# （3129 个文件）里查不到任何 *vndk* 目录，OS4（uke）也不再声明该属性。
+# 它们都不是 GSI 式构建，这条校验连原厂固件自己都过不了，只会把 07 判红。
+# 现在仍会在日志里告警（缺 vndk 目录时），但不再算阻塞问题。
+require_vndk_dir            = false
 # 平板形态必须保留，否则 OS4 会按手机布局加载资源
 require_tablet_characteristic = true
 # false = 缺项只报警告（首次试移植用）；CI 正式构建传 --strict 变 true

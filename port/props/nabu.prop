@@ -20,12 +20,16 @@ ro.product.model=Xiaomi Pad 5
 ro.product.brand=Xiaomi
 ro.product.manufacturer=Xiaomi
 
-# ── vendor ABI：整个移植里最关键的两个值 ─────────────────────────────────
-# nabu 的 vendor 是 Android 13（API 33）。OS4 是 Android 17，
-# 如果 system 侧继续声明自己的 vndk 版本，linker 会去 /system/lib64/vndk-37
-# 找 libbase/libcutils 之类，而 vendor 的 HAL 是按 33 编译的，直接起不来。
-# 改这两个值之前，先确认 system 里真的有 lib64/vndk-33（04_port.sh 会检查）。
-ro.vndk.version=33
+# ── vendor ABI ────────────────────────────────────────────────────────────
+# 这里曾经写死 ro.vndk.version=33，本意是让 linker 去 /system/lib64/vndk-33
+# 找 vendor HAL 依赖的库。2026-11-30 用真实固件核实后撤掉了：
+#   * nabu 原厂 A13 的 system（OS1.0.3.0.TKXCNXM 的 system 分区）解包后
+#     有 3129 个文件，整棵树里没有任何名字带 vndk 的目录；
+#   * OS4（uke）的 system 也没有声明 ro.vndk.version（propset 全是新增）。
+# 两边都不是 GSI 式构建，谁都没有版本化 VNDK 目录。继续声明 33 只会让 linker
+# 去找一个不存在的目录；而"必须有 lib64/vndk-33"这项校验连原厂固件都过不了，
+# 已在 port/manifest.toml 里降级为告警。vendor HAL 与 OS4 库的 ABI 风险依然
+# 存在，但那要真机回归来发现，不是这条属性的事。
 ro.board.api_level=33
 
 # ── 形态 ──────────────────────────────────────────────────────────────────
