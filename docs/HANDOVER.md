@@ -1,8 +1,8 @@
 # 交接文档（HANDOVER）
 
 > 写给**接管本项目的新会话**：假设你没有任何上文记忆，读完这一页就能接着干。
-> 最后更新：2026-11-29，对应 commit `7852dfe`（含 02_unpack 的 grep/SIGPIPE 修复）；
-> 该 commit 的 `lint` run #13 全绿。
+> 最后更新：2026-11-29，对应 commit `7d76bd0`；
+> 该 commit 的 `lint` run #18 全绿；ROM 段实跑记录见 `build-rom` run #6。
 
 ## 1. 一页速览
 
@@ -15,9 +15,9 @@
 | 手段 | hybrid：源机型的 `system/product/system_ext` + nabu 自己的 `vendor/odm/vendor_dlkm` + 本仓库编的 `boot` |
 | 构建位置 | GitHub Actions（`lint` / `build-kernel` / `build-rom`） |
 
-**一句话现状**：内核段已全绿并在真机验证过；ROM 段的脚本已通过静态门禁，
-第一次真机固件构建走到 `02 unpack` 时因一个 `set -e` + `grep` 陷阱失败，
-**该 bug 已修但尚未重跑验证**。
+**一句话现状**：内核段已全绿并在真机验证过；ROM 段已用真实 OS4 OTA 跑到 `06 package`
+（`build-rom` run #6：`00`–`06` 全绿），`07 verify` 只剩 **`vndk-33` 一项红**——缺的是
+nabu 原厂 `system.img` 里的 VNDK 库，补上就能全绿（注入链路已实现，见第 3 节第 1 项）。
 
 ## 2. 已验证的事实（有据可查）
 
@@ -26,23 +26,28 @@
 | 内核能编出来、vermagic 正确 | `build-kernel` run #5/#7 全绿；`vermagic = 4.14.180-perf-perf SMP preempt mod_unload modversions aarch64`；`Image` 45 MB、`ARMd` magic 正确、AnyKernel3 zip 22 MB |
 | 内核配置符合 vendor 模块要求 | `CONFIG_MODVERSIONS=y / MODULE_UNLOAD=y / KPROBES=y / KSU=y / MODULE_SIG not set` |
 | 熄屏挂起可在真机工作 | 更早的真机验证：亮屏 3′20″ 内 0 次挂起；熄屏 `success=14`（详见 `docs/KERNEL.md` §5） |
-| 脚本自身无语法/shellcheck 问题 | `lint` run #12 全绿（含 shellcheck、python 编译、`selftest.sh`、workflow YAML 解析） |
+| 脚本自身无语法/shellcheck 问题 | `lint` run #18 全绿（含 shellcheck、python 编译、`selftest.sh`、workflow YAML 解析） |
 | OS4 固件可获取 | `tools/findrom.js --check`：`cdnorg` 206 / `bigota`·`hugeota` 403；`uke` OTA = 9128560682 B |
-| 9 GB 级下载能完成 | `build-rom` run #3：`01 fetch` 成功，8705 MiB，耗时 **1h43m**，sha256 `a881da419ade07a9168c61bd2540da6d4da66d27092a40a90288e759121802c8` |
+| 9 GB 级下载能完成 | `build-rom` run #3 1h43m、run #5 4m17s、run #6 1h21m（同一 URL，速率完全看 CDN）；sha256 `a881da419ade07a9168c61bd2540da6d4da66d27092a40a90288e759121802c8` 每次都校验通过 |
+| `02 unpack` 的修复有效 | run #5 / #6：`payload.bin` 被正确识别，只解出 system 933 MiB / product 5.6 GiB / system_ext 809 MiB |
+| ROM 段能跑到出包 | run #6：`00`–`06` 全绿；system 915 MiB、system_ext 794 MiB、product 5.5 GiB 切 4 段入包，`MANIFEST.json` + `SHA256SUMS` 自校验通过 |
+| 07 只剩 vndk 一项 | run #6：`FAIL: 移植层报告里有阻塞问题` —— `ro.vndk.version=33`（我们注入，对齐 nabu 的 Android 13）但镜像里没有 `lib64/vndk-33` |
 
 **OS4 能在 nabu 上开机：未验证。** 这一条不要在任何文档里写成已验证。
 
 ## 3. 待办（按优先级）
 
-1. **重跑 `build-rom`（最高优先）**：验证 `02 unpack` 修复后能否走到 06/07 出包。
+1. **补 `vndk-33`，让 `07` 转绿（最高优先）**：把 nabu 原厂 `system.img` 传到能公网下载的
+   地方（Release 资产直链），然后用新加的 `vndk_image_url` 输入重跑：
    ```bash
    gh workflow run build-rom.yml -f source=uke -f debloat_profile=none \
       -f build_kernel=false -f parts_only=system,product,system_ext \
-      -f rom_sha256=a881da419ade07a9168c61bd2540da6d4da66d27092a40a90288e759121802c8
+      -f rom_sha256=a881da419ade07a9168c61bd2540da6d4da66d27092a40a90288e759121802c8 \
+      -f vndk_image_url=<nabu system.img 直链>
    ```
-   预计仍要 1h45m 下载（除非换 Release 资产）。成功标志：`out/package/` 里有
-   `system.img`/`product.img`/`system_ext.img` + `MANIFEST.json` + `SHA256SUMS`，
-   `07 verify` 全绿。
+   CI 会下载它、用 `fsck.erofs` 解包、把 `lib64|lib/vndk-*` 摊平成 `--vndk-from` 认的布局，
+   再交给 `04 port`。成功标志：`07 verify` 全绿（`out/package/` 里 `system.img`/`system_ext.img`
+   + `product.img.part-*` + `MANIFEST.json` + `SHA256SUMS`）。
 2. `profile=minimal` 跑一次，对着 `debloat-report.txt` 校准 `debloat/packages.txt`
    （现在的清单是**按经验写的，没在真实固件上核对过**）。
 3. 真机阶段验证：`fastboot boot out/boot-nabu-os4.img` → 再刷 system 侧（见 `docs/PORTING.md` §5）。
@@ -109,13 +114,18 @@ docs/   PORTING KERNEL DEBLOAT CI FIRMWARE STATUS HANDOVER
 | --- | --- |
 | `02 unpack` 的 `grep` 无命中导致静默退出 | ✅ 已修（进程替换 + `\|\| true`） |
 | `unzip -l \| grep -q` 的 SIGPIPE 误判 | ✅ 已修（改用 `grep -c`） |
+| 解包属主不还回来，04 收尾 `rm -rf` 崩 | ✅ 已修（`extract_image` 末尾 chown 回当前用户） |
+| `harvest_contexts` 的 `find` 缺 `-print0` → 永远收集 0 条 file_contexts | ✅ 已修（run #6 起 763/772/1033 条规则真的进了 mkfs.erofs） |
+| 压缩判定靠 `dump.erofs` 文案 → 全部不压缩重打包（product 5.6→6.9 GiB） | ✅ 已修（改比解包表观大小，run #6 回落 5.5 GiB） |
+| `mkfs.erofs --mount-point` 一律写 `/` → product/system_ext 规则匹配不上 | ✅ 已修（按树里有没有同名顶层目录取值） |
 | `profile=none` 仍重打包所有分区 | ✅ 已修（直接透传） |
-| apt 源 403 让安装步骤整体挂 | ✅ 已修（摘 microsoft/azure 源 + update 容错） |
+| apt 源 403 让安装步骤整体挂 | ✅ 已修（摘 microsoft/azure 源 + update 容错）；lint 仍偶发 Ubuntu 源 503，重跑即可 |
 | 下载无停滞检测 | ✅ 已修（`--speed-limit` + 断点续传 + `--max-time`） |
 | workflow 块标量被顶格续行截断 | ✅ 已修（改 `--notes-file`；lint 加 YAML 解析检查） |
+| `vndk-33` 缺失（OS4 的 system 只带自己的 vndk） | ⚠️ 待办：用 `vndk_image_url` 注入 nabu 原厂库 |
 | `debloat/packages.txt` 未经真实固件校准 | ⚠️ 待办 |
-| 9 GB 下载 1h43m（~1.4 MB/s） | ⚠️ 建议改用 Release 资产直链 |
-| `docs/STATUS.md` 里 ROM 段仍是"未实跑" | ⚠️ 等第 1 项跑通后回填 |
+| `07 verify` 不深度校验被切分的 `product.img.part-*` | ⚠️ 已知（切分后不在 `*.img` 检查范围内，只靠 SHA256SUMS） |
+| 9 GB 下载速率不稳（4 分钟 ~ 1h43m） | ⚠️ 建议改用 Release 资产直链 |
 
 ## 7. 新会话开工检查单
 
