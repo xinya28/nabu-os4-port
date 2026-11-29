@@ -194,8 +194,9 @@ jobs:
               img="work/scratch/nabu_img/system.img"
               ;;
             *.tgz|*.tar.gz)
-              die "给的是 fastboot tgz 整包：里面的 super.img 需要 lpunpack 才能拆出 system。
-      改用 OTA zip（内含 payload.bin），或自己解出 system.img 再传。" ;;
+              die "给的是 fastboot tgz 整包：里面的 super.img 需要 lpunpack 才能拆出 system；
+                  改用 OTA zip（内含 payload.bin），或自己解出 system.img 再传。"
+              ;;
             *)
               img="$src" ;;
           esac
