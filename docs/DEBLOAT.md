@@ -41,6 +41,10 @@ packages.txt"这种错误——它是配置错误，必须当场中止，而不�
 `work/selinux/`，`merged_contexts()` 按 `system → system_ext → product` 顺序合并
 （后者覆盖前者，和 Android 的优先级一致）。
 
+建镜像时 `mkfs.erofs --mount-point` 要和上下文表里的路径前缀一致：`system` 用 `/`
+（它的镜像自带顶层 `system/`），`product`/`system_ext` 用 `/product`、`/system_ext`
+（它们树根是 `etc/`、`bin/`）。前缀不对时规则全部匹配不上，标签会静默退化成默认值。
+
 ## 4. 为什么必须 root
 
 `fsck.erofs --extract` 和 `cp -a` 只有在 euid=0 时才保留 uid/gid。
@@ -51,11 +55,13 @@ packages.txt"这种错误——它是配置错误，必须当场中止，而不�
 
 ## 5. 继承原镜像的参数
 
-`erofs_original_params()` 从原镜像 superblock 里读两块：
+`erofs_original_params()` 从原镜像里读两块：
 
 - **块大小**：不继承的话，dm-verity / super 的尺寸假设可能错位；
 - **是否压缩**：原镜像没压缩就不要引入压缩（反过来也一样）——
   `system` 往往正好卡着 super 剩余空间，压缩策略变了可能导致放不下。
+  判定不依赖 `dump.erofs` 的文案（各版本输出不一致，实测按 `compressed`
+  匹配从来没命中、于是全都不压缩重打包），而是比较解包后的表观大小与原镜像大小。
 
 时间戳固定成 `1230768000`（2009-01-01），让同样的输入得到同样的输出（可复现）。
 

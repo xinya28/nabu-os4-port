@@ -18,9 +18,12 @@ SELINUX_DIR="${SELINUX_DIR:-$WORK_ROOT/selinux}"
 harvest_contexts() {
   local root="$1" part="$2" n=0
   mkdir -p "$SELINUX_DIR"
+  # -print0 不能省：read -d '' 只认 NUL 分隔，find 默认按换行输出，
+  # 两者不匹配时 read 一路读到 EOF 返回非 0，循环体一次都不执行 ——
+  # 结果是"收集到 0 个"却不报错（run #4/#5 就是这样，镜像里其实有 plat_file_contexts）。
   while IFS= read -r -d '' f; do
     cp -f "$f" "$SELINUX_DIR/${part}.$(basename "$f")" && n=$((n + 1))
-  done < <(find "$root" -type f -name '*_file_contexts' 2>/dev/null)
+  done < <(find "$root" -type f -name '*_file_contexts' -print0 2>/dev/null)
   log "file_contexts: 从 $part 收集到 $n 个"
 }
 
@@ -44,16 +47,37 @@ merged_contexts() {
     esac
     [ -f "$f" ] && cat "$f" >> "$merged"
   done
-  if [ -s "$merged" ]; then printf '%s\n' "$merged"; fi
+  if [ -s "$merged" ]; then
+    log "file_contexts: 合并 $(wc -l < "$merged" | tr -d ' ') 条规则"
+    printf '%s\n' "$merged"
+  fi
 }
 
-# erofs_original_params <img> → 输出 "<block_size> <compression_or_empty>"
+# mount_point_for <root> <part> → mkfs.erofs --mount-point 的取值
+#
+# file_contexts 里的路径是"安装后"的绝对路径（/system/bin/... 、/product/app/...），
+# mkfs.erofs 用它去匹配镜像内路径时要靠 --mount-point 补前缀。原来一律写 /，
+# 于是 product/system_ext 的规则全都对不上（它们的树根是 etc/ bin/，不是 product/）。
+mount_point_for() {
+  local root="$1" part="$2"
+  # Android 10+ 的 system.img 自带顶层 system/ 目录，挂载点就是 /
+  if [ -d "$root/$part" ]; then printf '/\n'; else printf '/%s\n' "$part"; fi
+}
+
+# erofs_original_params <img> <extract_root> → 输出 "<block_size> <compression_or_empty>"
+#
+# 压缩判定不能靠 dump.erofs 的文案：erofs-utils 各版本输出不一致，run #5 里
+# 按 'compressed' 匹配从来没命中，于是三个分区全部按"不压缩"重打包
+# （system 933MiB→1.4GiB、product 5.6GiB→6.9GiB，product 会塞不进动态分区）。
+# 改成看尺寸关系：解包后的表观大小明显大于原镜像，说明原镜像是压缩过的。
 erofs_original_params() {
-  local img="$1" stat_out bs comp
+  local img="$1" root="$2" stat_out bs apparent orig
   stat_out="$(dump.erofs -s "$img" 2>/dev/null || true)"
   bs="$(grep -oiE 'block size[: ]+[0-9]+' <<<"$stat_out" | grep -oE '[0-9]+' | head -1 || true)"
   [ -n "${bs:-}" ] || bs=4096
-  if grep -qiE 'compressed' <<<"$stat_out"; then
+  apparent="$(du -sb --apparent-size "$root" 2>/dev/null | cut -f1 || true)"
+  orig="$(bytes_of "$img")"
+  if [ -n "${apparent:-}" ] && [ "$((orig * 100))" -lt "$((apparent * 85))" ]; then
     comp="-zlz4hc,10"
   else
     comp=""
@@ -62,12 +86,13 @@ erofs_original_params() {
 }
 
 repack_erofs() {
-  local root="$1" orig="$2" dest="$3"
-  local ctx bs comp args=()
+  local root="$1" orig="$2" dest="$3" part="${4:-system}"
+  local ctx bs comp mp args=()
   ctx="$(merged_contexts)"
-  read -r bs comp <<<"$(erofs_original_params "$orig")"
+  read -r bs comp <<<"$(erofs_original_params "$orig" "$root")"
+  mp="$(mount_point_for "$root" "$part")"
 
-  args=(-b "$bs" --mount-point=/ -T 1230768000)
+  args=(-b "$bs" --mount-point="$mp" -T 1230768000)
   [ -n "$comp" ] && args+=("$comp")
   if [ -n "$ctx" ]; then
     args+=(--file-contexts "$ctx")
@@ -75,7 +100,7 @@ repack_erofs() {
     warn "没有找到任何 file_contexts，重打包出来的镜像在 enforcing 下可能起不来"
   fi
 
-  log "mkfs.erofs -b $bs ${comp:-不压缩}$( [ -n "$ctx" ] && echo ' + contexts' )"
+  log "mkfs.erofs -b $bs --mount-point=$mp ${comp:-不压缩}$( [ -n "$ctx" ] && echo ' + contexts' )"
   as_root mkfs.erofs "${args[@]}" "$dest" "$root" || die "mkfs.erofs 失败（$root）"
   # dump.erofs 的统计开关是 -S（-s 是 superblock，没有 --stat 这个长选项）
   dump.erofs -S "$dest" >/dev/null 2>&1 || die "生成的 erofs 校验失败：$dest"
@@ -95,7 +120,7 @@ repack_image() {
   local root="$1" orig="$2" dest="$3" fs="$4" label="${5:-android}"
   rm -f "$dest"
   case "$fs" in
-    erofs) repack_erofs "$root" "$orig" "$dest" ;;
+    erofs) repack_erofs "$root" "$orig" "$dest" "$label" ;;
     ext4)  repack_ext4  "$root" "$dest" "$label" ;;
     f2fs)  die "f2fs 重打包未实现：$label。这类分区用 profile=none 跳过精简/移植" ;;
     *)     die "不支持重打包的分区格式 '$fs'：$label" ;;
