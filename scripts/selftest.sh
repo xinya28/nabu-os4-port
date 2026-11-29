@@ -15,6 +15,9 @@
 #   7. mkfs.erofs → detect_fs → dump.erofs 的往返（需要 erofs-utils）；
 #   8. 每个 stage 的 --help 不崩（能抓到 source 顺序之类的低级错误）。
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# erofs_is_compressed / repack_* 都在 image_lib.sh 里；不 source 的话
+# 那些断言会以 "command not found"（返回 127）的形式假通过。
+source "$(dirname "${BASH_SOURCE[0]}")/image_lib.sh"
 
 stage_banner "selftest"
 FAILED=0
