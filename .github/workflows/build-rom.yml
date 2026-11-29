@@ -256,6 +256,8 @@ jobs:
             out/ported/port-manifest.json
             out/verify-report.txt
             out/pipeline-summary.txt
+            work/debloated/debloat-report.txt
+            work/debloated/debloat-summary.json
             out/*.zip
           if-no-files-found: warn
           retention-days: 14

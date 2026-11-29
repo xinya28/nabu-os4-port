@@ -251,3 +251,12 @@ fi
 } > "$SUMMARY"
 
 ok "精简完成：共回收 $(human "$total_saved")；报告 $REPORT"
+
+# 报告同时打到日志：校准 packages.txt 全靠它，而 artifact 里是整个几 GB 的产物包，
+# 单独去捞这一份不现实（run #7 就因为只上传了大包，拿不到命中/未命中清单）。
+{
+  echo
+  echo "──── debloat-report.txt ────"
+  cat "$REPORT"
+  echo "──── end ────"
+} >&2
