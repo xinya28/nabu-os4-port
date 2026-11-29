@@ -37,7 +37,10 @@ def _len8(data, p):
 def read_string_pool(data, base):
     _ctype, hsize, _csize = struct.unpack_from("<HHI", data, base)
     strcount, _stylecount, flags = struct.unpack_from("<III", data, base + 8)
-    strstart = struct.unpack_from("<I", data, base + 16)[0]
+    # ResStringPool_header 的字段顺序：size, stringCount, styleCount, flags,
+    # stringsStart, stylesStart —— stringsStart 在 base+20，base+16 是 flags。
+    # 读错这个偏移会让所有字符串从错误位置解码，表现为「一个包名都解不出来」。
+    strstart = struct.unpack_from("<I", data, base + 20)[0]
     utf8 = bool(flags & 0x100)
     offsets = struct.unpack_from("<%dI" % strcount, data, base + hsize)
     out = []
@@ -49,7 +52,14 @@ def read_string_pool(data, base):
                 n, p = _len8(data, p)                # 再 utf-8 字节数
                 out.append(data[p:p + n].decode("utf-8", "replace"))
             else:
-                n, p = _len8(data, p)
+                # UTF-16 池的长度域是 u16（不是 _len8 那种 1 字节变长编码）：
+                # 高位 0x8000 置位时才再跟一个 u16 存低 16 位。
+                # 按 1 字节读会让整串错位一个字节，解出来是乱码。
+                n = struct.unpack_from("<H", data, p)[0]
+                p += 2
+                if n & 0x8000:
+                    n = ((n & 0x7FFF) << 16) | struct.unpack_from("<H", data, p)[0]
+                    p += 2
                 out.append(data[p:p + n * 2].decode("utf-16-le", "replace"))
         except (IndexError, struct.error):
             out.append("")
@@ -57,27 +67,39 @@ def read_string_pool(data, base):
 
 
 def parse_manifest_element(data, off, strings):
-    """从 START_ELEMENT chunk 里取 name / package / split。"""
+    """从 START_ELEMENT chunk 里取 name / package / split。
+
+    chunk 布局（ResXMLTree_node + ResXMLTree_attrExt）：
+      H type, H headerSize, I size, I lineNumber, I comment,
+      I ns, I name, H attributeStart, H attributeSize, H attributeCount,
+      H idIndex, H classIndex, H styleIndex
+    少写一个 H 会让 attributeStart 和 attributeSize 被当成一个 I 读出来，
+    attributeCount 落到 attributeSize 上，随后 `attribute_size < 20` 就把
+    每个真实的 manifest 都拒了（实测：OS4 的 system 里 62 个 APK 全部 unparsed）。
+    """
     try:
         (_t, hsize, _sz, _line, _cmt, _ns, name_idx,
-         attr_start, attr_size, attr_count) = struct.unpack_from("<HHIIIIIIHH", data, off)
+         attr_start, attr_size, attr_count,
+         _id, _cls, _style) = struct.unpack_from("<HHIIIIIHHHHHH", data, off)
     except struct.error:
-        return None
+        return None, None
 
     name = strings[name_idx] if name_idx < len(strings) else ""
     # 第一个 START_ELEMENT 一定是 manifest
     if name != "manifest":
-        return None
+        return None, None
 
     pkg = split = None
     base = off + hsize + attr_start
     if attr_size < 20:
-        return None
+        return None, None
     for i in range(attr_count):
         p = base + i * attr_size
         try:
+            # ResXMLTree_attribute: I ns, I name, I rawValue,
+            # 然后 Res_value: H size, B res0, B dataType, I data（合计 20 字节）
             _ans, aname, raw, _tsize, _res0, dtype, tdata = struct.unpack_from(
-                "<IIIIHBBI", data, p)
+                "<IIIHBBI", data, p)
         except struct.error:
             break
         an = strings[aname] if aname < len(strings) else ""
@@ -118,7 +140,10 @@ def read_manifest(apk_path):
     off = hsize
     strings = []
     while off + 8 <= len(data):
-        ctype, csize = struct.unpack_from("<HI", data, off)
+        # 每个 chunk 的头是 H type + H headerSize + I size；用 "<HI" 会把
+        # headerSize 和 size 的低 16 位拼成一个垃圾 size，遍历直接跳飞，
+        # 连 START_ELEMENT 都到不了（实测 62 个 APK 全 unparsed 的元凶之一）。
+        ctype, _chsize, csize = struct.unpack_from("<HHI", data, off)
         if csize == 0:
             break
         if ctype == RES_STRING_POOL_TYPE:

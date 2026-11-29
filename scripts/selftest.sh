@@ -11,8 +11,9 @@
 #   3. 配置文件能被 cfg.py 正确读取（键名写错会在这里炸，而不是在 30 分钟后）；
 #   4. propset.py 的替换/追加/跳过语义；
 #   5. matchpkg.py 的交集计算；
-#   6. mkfs.erofs → detect_fs → dump.erofs 的往返（需要 erofs-utils）；
-#   7. 每个 stage 的 --help 不崩（能抓到 source 顺序之类的低级错误）。
+#   6. pkgscan.py 能解析合成的二进制 AXML（四种形态，含 UTF-16 池与 split）；
+#   7. mkfs.erofs → detect_fs → dump.erofs 的往返（需要 erofs-utils）；
+#   8. 每个 stage 的 --help 不崩（能抓到 source 顺序之类的低级错误）。
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 stage_banner "selftest"
@@ -101,7 +102,25 @@ python3 "$REPO_ROOT/tools/matchpkg.py" --json "$TMP/pkgs.json" --wanted "$TMP/wa
 check grep -q $'^app/MiuiVideo\tcom.miui.video\t100$' "$TMP/hits.tsv"
 check grep -q '^com.not.here$' "$TMP/misses.txt"
 
-# 6. erofs 往返
+# 6. pkgscan：用合成的 AXML 夹具验证二进制 manifest 解析
+#    这条以前没有，结果 AXML 解析器连着三处布局写错都没被发现：真实固件上
+#    62 个 APK 全部 unparsed，精简档位静默什么也没删。
+step "pkgscan (AXML)"
+python3 "$REPO_ROOT/tools/axml_fixture.py" "$TMP/axml" \
+  || { FAILED=$((FAILED + 1)); warn "夹具生成失败"; }
+if [ -d "$TMP/axml" ]; then
+  python3 "$REPO_ROOT/tools/pkgscan.py" --root "$TMP/axml" --json "$TMP/axml.json" 2>/dev/null
+  for want in com.miui.video com.miui.compass com.miui.notes com.miui.player; do
+    if grep -q "\"package\": \"$want\"" "$TMP/axml.json" 2>/dev/null; then
+      ok "$want"
+    else
+      FAILED=$((FAILED + 1)); warn "解析不出 $want（AXML 布局又写错了？）"
+    fi
+  done
+  check grep -q '"errors": 0' "$TMP/axml.json"
+fi
+
+# 7. erofs 往返
 step "erofs roundtrip"
 if have mkfs.erofs && have dump.erofs; then
   mkdir -p "$TMP/root/app/Foo" "$TMP/root/etc"
@@ -118,7 +137,7 @@ else
   warn "没有 erofs-utils，跳过往返测试（CI 上会装）"
 fi
 
-# 7. 各 stage --help
+# 8. 各 stage --help
 step "stage --help"
 for f in "$REPO_ROOT"/scripts/0*.sh "$REPO_ROOT/scripts/pipeline.sh"; do
   [ -f "$f" ] || continue
