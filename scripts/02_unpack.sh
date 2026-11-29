@@ -50,14 +50,28 @@ case "$INPUT" in
   *.zip)
     need_cmd unzip
     info "zip：先看有没有 payload.bin（OTA 包）"
-    if unzip -l "$INPUT" | grep -qE 'payload\.bin$'; then
-      unzip -o -j "$INPUT" 'payload.bin' -d "$SCRATCH" >/dev/null
-      # OTA 包里还可能有 boot.img / vendor_boot.img，顺手带出来做参照
-      unzip -l "$INPUT" | awk '{print $4}' | grep -E '^(boot|vendor_boot|dtbo|vbmeta[^/]*)\.img$' \
-        | while read -r n; do unzip -o -j "$INPUT" "$n" -d "$SCRATCH" >/dev/null 2>&1 || true; done
+    # 不要写成 `unzip -l "$INPUT" | grep -q ...`：
+    #   grep -q 一旦命中就退出，unzip 写管道时吃 SIGPIPE 返回 141，
+    #   在 `set -o pipefail` 下整条管道变成"失败"，于是明明有 payload.bin
+    #   却走 else 分支去整包解压 8.6 GB —— 这是静默的、代价极大的误判。
+    # 用 grep -c：它读完全部输入才返回，不会有 SIGPIPE；
+    # 无命中时 grep 返回 1，所以加 `|| true`。
+    n_payload="$(unzip -l "$INPUT" 2>/dev/null | awk '{print $4}' | grep -cx 'payload\.bin' || true)"
+    if [ "${n_payload:-0}" -gt 0 ]; then
+      info "zip：解出 payload.bin"
+      unzip -o -j "$INPUT" 'payload.bin' -d "$SCRATCH" >/dev/null || die "解不出 payload.bin（包损坏？）"
+      # 少数 OTA 包会额外带物理分区镜像；多数不含——它们都在 payload.bin 里。
+      # 第一次真机构建（run #3）就是死在这条管道上：grep 无命中返回 1，
+      # 在 set -e 下把整个 02_unpack 静默终止（退出码 1、无任何错误输出）。
+      # 所以这里用进程替换 + `|| true`，让"没有匹配"只是"什么都不做"。
+      while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        unzip -o -j "$INPUT" "$n" -d "$SCRATCH" >/dev/null 2>&1 || true
+      done < <(unzip -l "$INPUT" 2>/dev/null | awk '{print $4}' \
+                 | grep -E '^(boot|vendor_boot|dtbo|vbmeta[^/]*)\.img$' || true)
     else
       info "zip：没有 payload.bin，整包解开再找镜像"
-      unzip -o -q "$INPUT" -d "$SCRATCH"
+      unzip -o -q "$INPUT" -d "$SCRATCH" || die "解压失败：$INPUT"
     fi ;;
   *.tgz|*.tar.gz|*.tar)
     need_cmd tar

@@ -9,15 +9,15 @@
 
 | 段 | 状态 | 证据 / 说明 |
 | --- | --- | --- |
-| 00 preflight | 🧪 已实现，未在 CI 实跑 | `selftest.sh` 只做了语法与 `--help` 冒烟；apt 包名按 Ubuntu 24.04 写 |
-| 01 fetch | 🧪 已实现，未实跑 | 支持 http/https/file/本地路径；sha256 校验逻辑有自检 |
-| 02 unpack | 🧪 已实现，未实跑 | `payload.bin` 路径依赖 payload-dumper-go 2.1.0（已核对资产名）；tgz 路径需自备 `lpunpack` |
+| 00 preflight | ✅ 已在 CI 实跑 | `build-rom` run #3 通过（含 `--install` 装 payload-dumper-go 2.1.0；apt 源 403 已修） |
+| 01 fetch | ✅ 已在 CI 实跑 | run #3：`uke` OTA 下载成功，8705 MiB，耗时 1h43m，sha256 `a881da41…121802c8` |
+| 02 unpack | 🧪 首次实跑失败，**已修未复跑** | run #3 死在 `unzip -l \| grep -E '...\.img$'` 无命中：OTA 包不含 `boot.img`，`grep` 返回 1，`set -e` 静默终止脚本。已改成进程替换 + `\|\| true`；同分支的 `grep -q` SIGPIPE 误判也一并改掉 |
 | 03 debloat | 🧪 已实现，未用真实 ROM 跑过 | AXML 解析器只在合成数据上测过；`packages.txt` 未经真实固件校准 |
 | 04 port | 🧪 已实现，未实跑 | 属性注入有自检；vndk/tablet 校验逻辑未经真实镜像触发 |
 | 05 kernel | ✅ **CI 全绿 + 已在真机验证** | 2026-11-27 `build-kernel` run #5（`d5e1616`）全绿：`Image` 45 MB、`ARMd` magic 正确、AnyKernel3 zip 22 MB 已上传为 artifact #15198900145；vermagic = `4.14.180-perf-perf SMP preempt mod_unload modversions aarch64`，`CONFIG_MODVERSIONS=y / MODULE_UNLOAD=y / KPROBES=y / KSU=y`。更早的同一套补丁/配置曾在真机 `fastboot boot` 验证（KERNEL.md 第 5 节） |
 | 06 package | 🧪 已实现，未实跑 | 切分 + 重建 SHA256SUMS 的逻辑未在 >2 GiB 产物上验证过 |
 | 07 verify | 🧪 已实现，未实跑 | boot.img 的结构断言（header v3 / ARMd）逻辑正确，但未跑过真实产物 |
-| lint / selftest | ✅ **CI 已通过** | `lint` run #7（`d5e1616`）全绿：shellcheck 0 告警、python 语法、`selftest.sh`（含 mkfs.erofs→detect_fs→dump.erofs 往返）、TOML 解析 |
+| lint / selftest | ✅ **CI 已通过** | `lint` run #12（`a9bf2ba`）全绿：shellcheck 0 告警、python 语法、`selftest.sh`（含 mkfs.erofs→detect_fs→dump.erofs 往返）、TOML 解析、workflow YAML 解析 |
 
 ## 2. 关键结论
 

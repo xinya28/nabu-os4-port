@@ -170,8 +170,11 @@ kernel/patches/            autosleep 两项补丁
 kernel/configs/            perf / suspend 片段
 scripts/00..07 + lib      流水线各阶段
 tools/                     AXML 解析、包匹配、属性注入、boot.img repack、固件解析
-docs/                      PORTING / KERNEL / DEBLOAT / CI / FIRMWARE / STATUS
+docs/                      PORTING / KERNEL / DEBLOAT / CI / FIRMWARE / STATUS / HANDOVER
 ```
+
+> **接手本项目？先读 [docs/HANDOVER.md](docs/HANDOVER.md)。** 那里有一页速览、已验证/未验证的
+> 分界、待办优先级，以及这台机器上的网络/凭据/脚本陷阱（不知道那些会白花一小时）。
 
 ## 已知风险（按优先级）
 
