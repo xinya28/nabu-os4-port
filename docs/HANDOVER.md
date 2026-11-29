@@ -1,8 +1,8 @@
 # 交接文档（HANDOVER）
 
 > 写给**接管本项目的新会话**：假设你没有任何上文记忆，读完这一页就能接着干。
-> 最后更新：2026-11-29，对应 commit `7d76bd0`；
-> 该 commit 的 `lint` run #18 全绿；ROM 段实跑记录见 `build-rom` run #6。
+> 最后更新：2026-11-30，对应 commit `fa3cdfa`；
+> `lint` run #31 全绿；ROM 段整条链路见 `build-rom` run #15（`00`–`07` 全绿）。
 
 ## 1. 一页速览
 
@@ -15,9 +15,10 @@
 | 手段 | hybrid：源机型的 `system/product/system_ext` + nabu 自己的 `vendor/odm/vendor_dlkm` + 本仓库编的 `boot` |
 | 构建位置 | GitHub Actions（`lint` / `build-kernel` / `build-rom`） |
 
-**一句话现状**：内核段已全绿并在真机验证过；ROM 段已用真实 OS4 OTA 跑到 `06 package`
-（`build-rom` run #6：`00`–`06` 全绿），`07 verify` 只剩 **`vndk-33` 一项红**——缺的是
-nabu 原厂 `system.img` 里的 VNDK 库，补上就能全绿（注入链路已实现，见第 3 节第 1 项）。
+**一句话现状**：内核段已在真机验证过；ROM 段整条链路已用真实 OS4 OTA 跑通
+（`build-rom` run #15，`profile=minimal`，`00`–`07` 全绿，出包 6.5 GB）。
+**但 OS4 能不能在 nabu 上开机仍未验证**——镜像级自检全绿不等于能启动，
+现在唯一的前置条件就是真机（见第 3 节第 1 项）。
 
 ## 2. 已验证的事实（有据可查）
 
@@ -26,40 +27,33 @@ nabu 原厂 `system.img` 里的 VNDK 库，补上就能全绿（注入链路已�
 | 内核能编出来、vermagic 正确 | `build-kernel` run #5/#7 全绿；`vermagic = 4.14.180-perf-perf SMP preempt mod_unload modversions aarch64`；`Image` 45 MB、`ARMd` magic 正确、AnyKernel3 zip 22 MB |
 | 内核配置符合 vendor 模块要求 | `CONFIG_MODVERSIONS=y / MODULE_UNLOAD=y / KPROBES=y / KSU=y / MODULE_SIG not set` |
 | 熄屏挂起可在真机工作 | 更早的真机验证：亮屏 3′20″ 内 0 次挂起；熄屏 `success=14`（详见 `docs/KERNEL.md` §5） |
-| 脚本自身无语法/shellcheck 问题 | `lint` run #18 全绿（含 shellcheck、python 编译、`selftest.sh`、workflow YAML 解析） |
+| 脚本自身无语法/shellcheck 问题 | `lint` run #29 / #31 全绿（含 shellcheck、python 编译、`selftest.sh`、workflow YAML 解析） |
 | OS4 固件可获取 | `tools/findrom.js --check`：`cdnorg` 206 / `bigota`·`hugeota` 403；`uke` OTA = 9128560682 B |
-| 9 GB 级下载能完成 | `build-rom` run #3 1h43m、run #5 4m17s、run #6 1h21m（同一 URL，速率完全看 CDN）；sha256 `a881da419ade07a9168c61bd2540da6d4da66d27092a40a90288e759121802c8` 每次都校验通过 |
-| `02 unpack` 的修复有效 | run #5 / #6：`payload.bin` 被正确识别，只解出 system 933 MiB / product 5.6 GiB / system_ext 809 MiB |
-| ROM 段能跑到出包 | run #6：`00`–`06` 全绿；system 915 MiB、system_ext 794 MiB、product 5.5 GiB 切 4 段入包，`MANIFEST.json` + `SHA256SUMS` 自校验通过 |
-| 07 只剩 vndk 一项 | run #6：`FAIL: 移植层报告里有阻塞问题` —— `ro.vndk.version=33`（我们注入，对齐 nabu 的 Android 13）但镜像里没有 `lib64/vndk-33` |
+| 9 GB 级下载能完成 | run #3 1h43m、#5 4m17s、#6 1h21m、#15 4m27s（同一 URL，速率完全看 CDN）；sha256 `a881da41…121802c8` 每次都校验通过 |
+| `02 unpack` 的修复有效 | run #5 / #6 / #8 / #15：`payload.bin` 被正确识别，只解出 system 933 MiB / product 5.6 GiB / system_ext 809 MiB |
+| 精简真实生效 | run #8 / #15：`pkgscan` 解析 62 / 153 / 64 个 APK（0 失败），`matchpkg` 命中 21 个包，回收 **857 MiB**；`debloat/packages.txt` 已按真实命中校准 |
+| ROM 段整条链路全绿 | run #15：`00`–`07` 全绿；system 908 MiB、system_ext 780 MiB、product 4.9 GiB（切 3 段），共 6.5 GB；`07` 五项（SHA256SUMS / erofs 可解析 / 移植层无阻塞 / MANIFEST）全过 |
+| 原厂 nabu 也没有版本化 VNDK，`vndk-33` 是伪前提 | 用 nabu `OS1.0.3.0.TKXCNXM` 的 system 分区（ext4，1.2 GB）实测：解包 3129 个文件，**整棵树没有任何 `*vndk*` 目录**；OS4（uke）也不再声明 `ro.vndk.version`。两边都不是 GSI 式构建 |
 
 **OS4 能在 nabu 上开机：未验证。** 这一条不要在任何文档里写成已验证。
 
 ## 3. 待办（按优先级）
 
-1. **补 `vndk-33`，让 `07` 转绿（最高优先）**：把 nabu 原厂 `system.img` 传到能公网下载的
-   地方（Release 资产直链），然后用新加的 `vndk_image_url` 输入重跑：
-   ```bash
-   gh workflow run build-rom.yml -f source=uke -f debloat_profile=none \
-      -f build_kernel=false -f parts_only=system,product,system_ext \
-      -f rom_sha256=a881da419ade07a9168c61bd2540da6d4da66d27092a40a90288e759121802c8 \
-      -f vndk_image_url=<nabu system.img 直链>
-   ```
-   CI 会下载它、解出 system 分区、把 `lib64|lib/vndk-*`（含 `vndk-sp-*`）摊平成
-   `--vndk-from` 认的布局，再交给 `04 port`。**接受的输入**（按省事程度排序）：
-   1. nabu 的 **OTA zip**（内含 `payload.bin`）—— 用 payload-dumper-go 解出 system；
-   2. **裸 `system.img`**（erofs / ext4 / f2fs）；
-   3. **sparse 的 `system.img`**（fastboot 包里的分区镜像多是这种，会自动展开）。
-   不收 fastboot 的 tgz 整包与 `super.img`：拆超级分区需要 lpunpack，CI 里没装。
-   成功标志：`07 verify` 全绿（`out/package/` 里 `system.img`/`system_ext.img`
-   + `product.img.part-*` + `MANIFEST.json` + `SHA256SUMS`）。
-2. **复跑 `profile=minimal`，验证 `pkgscan` 修复并校准清单**：run #7 第一次真跑 minimal，
-   03 退出码 0、日志也写"重打包完成"，但 `pkgscan` 报 `0 packages, 62 unparsed`，
-   删除集合是空的 —— **精简实际没生效，只看退出码会误判**。解析器已修（含 selftest 用例），
-   复跑时先看日志里的 `pkgscan: N packages`（N 应该上百）和 `matchpkg: 命中 M / 待删 34`，
-   再对着 `debloat-report.txt` 的命中/未命中清单校准 `debloat/packages.txt`。
-3. 真机阶段验证：`fastboot boot out/boot-nabu-os4.img` → 再刷 system 侧（见 `docs/PORTING.md` §5）。
+1. **真机验证（最高优先，也是现在唯一的前置条件）**：镜像级自检已经全绿，但
+   "能不能开机"只能靠设备。先 `fastboot boot out/boot-nabu-os4.img` 确认内核段没退化，
+   再按 `docs/PORTING.md` §5 分阶段刷 system 侧（`out/package/` 里的
+   `system.img` + `system_ext.img` + `product.img.part-*` 需要先 `cat` 拼回去）。
+   出问题时的第一手材料：`adb shell dmesg`、`logcat`（若 adbd 起来了）、
+   以及 `work/ported/port-report.md` 与 `out/verify-report.txt`。
+2. **按子系统回填状态**：launcher / 输入 / 显示 / 音频 / 相机 …每解决一个就往
+   `docs/STATUS.md` 第 2 节加一行（带日志/截图依据）。
+3. 想更激进地瘦身再跑 `balanced` / `aggressive`，但每一档都要真机回归；
+   `debloat/packages.txt` 的 safe 档已按真实固件校准过（21/34 命中）。
 4. 触控笔侧键上报（未实现），见 `docs/KERNEL.md` §4。
+
+> `vndk_image_url` 这个输入仍然保留：它会在 `04 port` 前把给定固件里的
+> `lib64|lib/vndk-*` 注入进来。当前**用不上**（nabu 原厂也没有版本化 VNDK，
+> 见第 2 节最后一行），但换机型/换 ROM 基线时可能需要。
 
 ## 4. 环境陷阱（新会话必读，否则会浪费一小时）
 
@@ -124,16 +118,17 @@ docs/   PORTING KERNEL DEBLOAT CI FIRMWARE STATUS HANDOVER
 | `unzip -l \| grep -q` 的 SIGPIPE 误判 | ✅ 已修（改用 `grep -c`） |
 | 解包属主不还回来，04 收尾 `rm -rf` 崩 | ✅ 已修（`extract_image` 末尾 chown 回当前用户） |
 | `harvest_contexts` 的 `find` 缺 `-print0` → 永远收集 0 条 file_contexts | ✅ 已修（run #6 起 763/772/1033 条规则真的进了 mkfs.erofs） |
-| 压缩判定靠 `dump.erofs` 文案 → 全部不压缩重打包（product 5.6→6.9 GiB） | ✅ 已修（改比解包表观大小，run #6 回落 5.5 GiB） |
+| 压缩判定靠 `dump.erofs` 文案 → 全部不压缩重打包（product 5.6→6.9 GiB） | ✅ 已修（第一次改成比表观大小，删包后又会翻车；最终读 superblock `feature_incompat`，run #15 为 4.9 GiB） |
 | `mkfs.erofs --mount-point` 一律写 `/` → product/system_ext 规则匹配不上 | ✅ 已修（按树里有没有同名顶层目录取值） |
 | `profile=none` 仍重打包所有分区 | ✅ 已修（直接透传） |
 | apt 源 403 让安装步骤整体挂 | ✅ 已修（摘 microsoft/azure 源 + update 容错）；lint 仍偶发 Ubuntu 源 503，重跑即可 |
 | 下载无停滞检测 | ✅ 已修（`--speed-limit` + 断点续传 + `--max-time`） |
-| workflow 块标量被顶格续行截断 | ✅ 已修（改 `--notes-file`；lint 加 YAML 解析检查） |
-| `vndk-33` 缺失（OS4 的 system 只带自己的 vndk） | ⚠️ 待办：用 `vndk_image_url` 注入 nabu 原厂库 |
-| `04 port` 注入 vndk 成功后仍报"缺 vndk" | ✅ 已修（注入后重算 `have_vndk`） |
-| `pkgscan.py` 的 AXML 解析六处布局错误 | ✅ 已修（`find` 夹具 + selftest 用例覆盖）；**尚未在真实固件上复跑验证** |
-| `debloat/packages.txt` 未经真实固件校准 | ⚠️ 待办 |
+| workflow 块标量被顶格续行截断 | ⚠️ **已踩三次**：`--notes-file` 那次、vndk 步骤的 `die` 消息两次（后两次让 `workflow_dispatch` 触发器消失，dispatch 直接 422）。规矩：`run: \|` 里不要写多行 shell 字符串，或者续行缩进必须 ≥ 块缩进 |
+| `vndk-33` 缺失 | ❌ **伪前提，已撤**：nabu 原厂 A13 的 system 解包后 3129 个文件里没有任何 `*vndk*` 目录，OS4 也不再声明 `ro.vndk.version`。已删属性、`require_vndk_dir=false` |
+| `04 port` 注入 vndk 成功后仍报"缺 vndk" | ✅ 已修（注入后重算 `have_vndk`；当前用不到，保留逻辑） |
+| `pkgscan.py` 的 AXML 解析六处布局错误 | ✅ 已修并有 selftest 用例；run #8 / #15 在真实固件上验证（62/153/64 个包、0 失败） |
+| `selftest.sh` 没 source `image_lib.sh`，新断言以 `command not found` 假通过 | ✅ 已修（lint #30 抓到的） |
+| `debloat/packages.txt` 未校准 | ✅ 已按 run #8 校准（safe 34→21，13 条本固件不存在已注释） |
 | `07 verify` 不深度校验被切分的 `product.img.part-*` | ⚠️ 已知（切分后不在 `*.img` 检查范围内，只靠 SHA256SUMS） |
 | 9 GB 下载速率不稳（4 分钟 ~ 1h43m） | ⚠️ 建议改用 Release 资产直链 |
 
