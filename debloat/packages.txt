@@ -7,50 +7,55 @@
 #     所以不需要你在这里猜目录
 #   - 删除前请先看构建产物 out/debloat-report.txt：它按"命中/未命中"分别列出
 #
-# 这份清单是按 澎湃OS 3/4 的常见组件整理的，**不是从某一份具体固件 dump 出来的**。
-# 第一次针对某个源固件跑的时候，先跑 profile=minimal，再照着报告里的
-# "未命中"清单补齐/删掉条目，然后才上 balanced。
-#
 # 以 # 开头是注释；同一行多写内容用空格分隔，第 3 个字段起都是说明
 # （说明里不要再出现空格以外的分隔符，脚本按空白切分）
+#
+# ── 校准记录 ───────────────────────────────────────────────────────────────
+# 2026-11-29 build-rom run #8，源固件 uke OS4.0.4.0.XOZCNXM，profile=minimal：
+#   pkgscan 解析到 62(system) / 153(product) / 64(system_ext) 个包，0 个失败；
+#   safe 档 34 条里 21 条命中，实际删除 21 个包、回收 857 MiB（858.7 MB）。
+#   下面标注「本固件不存在」的 13 条在这份固件里找不到，已注释掉；换固件版本
+#   可以解开重跑，报告会把新的命中/未命中重新列出来。
+#   注意：报告里的「未命中」是按分区的，同一个包在 system 里未命中、在 product
+#   里命中是正常的（03 逐分区匹配），别照着看串了。
 
 # ── 应用层：小米自家内容/工具 App ──────────────────────────────────────────
-safe        com.miui.video                  # 小米视频
-safe        com.miui.player                 # 音乐
-safe        com.miui.notes                  # 笔记
-safe        com.miui.compass                # 指南针
-safe        com.miui.fm                     # 收音机（平板无 FM 硬件时是空壳）
-safe        com.miui.soundrecorder          # 录音机
-safe        com.miui.bugreport              # 用户反馈
-safe        com.miui.miservice              # 服务与反馈
-safe        com.miui.mediaeditor            # 相册内的图片编辑组件
-safe        com.miui.screenrecorder         # 屏幕录制
-safe        com.miui.android.fashiongallery # 壁纸轮播（锁屏画报）
-safe        com.miui.virtualsim             # 小米移动虚拟号
-safe        com.miui.smarttravel            # 出行助手
-safe        com.miui.thirdappassistant      # 三方应用助手
+safe        com.miui.video                  # 小米视频（product，93 MiB）
+safe        com.miui.player                 # 音乐（product，122 MiB）
+safe        com.miui.notes                  # 笔记（product，173 MiB）
+# safe      com.miui.compass                # 指南针 —— 本固件不存在
+# safe      com.miui.fm                     # 收音机 —— 本固件不存在
+# safe      com.miui.soundrecorder          # 录音机 —— 本固件不存在
+safe        com.miui.bugreport              # 用户反馈（product，25 MiB）
+safe        com.miui.miservice              # 服务与反馈（product，4.8 MiB）
+safe        com.miui.mediaeditor            # 相册内的图片编辑组件（product，205 MiB）
+safe        com.miui.screenrecorder         # 屏幕录制（product，4.8 MiB）
+# safe      com.miui.android.fashiongallery # 壁纸轮播 —— 本固件不存在
+# safe      com.miui.virtualsim             # 小米移动虚拟号 —— 本固件不存在
+# safe      com.miui.smarttravel            # 出行助手 —— 本固件不存在
+safe        com.miui.thirdappassistant      # 三方应用助手（product，4.9 MiB）
 
 # ── 预装商店 / 游戏 / 广告 / 统计 ─────────────────────────────────────────
-safe        com.xiaomi.market               # 应用商店
-safe        com.xiaomi.mipicks              # GetApps
-safe        com.xiaomi.gamecenter           # 游戏中心
-safe        com.xiaomi.gamecenter.sdk.service
-safe        com.xiaomi.mircs                # 小米 RCS（国内基本不可用）
-safe        com.miui.msa.global             # MSA 广告 SDK
-safe        com.miui.systemAdSolution       # 系统广告
-safe        com.miui.analytics              # 使用统计
-safe        com.miui.hybrid                 # 快应用框架
-safe        com.miui.hybrid.accessory       # 快应用附属
-safe        com.android.chrome              # 出厂自带 Chrome
-safe        com.android.bips                # 系统打印
-safe        com.android.printspooler
-safe        com.android.printservice.recommendation
-safe        com.android.egg                 # 彩蛋
-safe        com.android.dreams.basic        # 屏保
-safe        com.android.dreams.phototable
-safe        com.android.stk                 # SIM 卡工具包（Wi-Fi 版平板无卡）
-safe        com.android.cellbroadcastreceiver # 小区广播（无蜂窝时无用）
-safe        com.android.bookmarkprovider
+safe        com.xiaomi.market               # 应用商店（product，40 MiB）
+# safe      com.xiaomi.mipicks              # GetApps —— 本固件不存在
+safe        com.xiaomi.gamecenter           # 游戏中心（product，61 MiB）
+safe        com.xiaomi.gamecenter.sdk.service   # product，26 MiB
+# safe      com.xiaomi.mircs                # 小米 RCS —— 本固件不存在
+# safe      com.miui.msa.global             # MSA 广告 SDK —— 本固件不存在
+safe        com.miui.systemAdSolution       # 系统广告（product，8.9 MiB）
+safe        com.miui.analytics              # 使用统计（product，1.1 MiB）
+safe        com.miui.hybrid                 # 快应用框架（product，55 MiB）
+# safe      com.miui.hybrid.accessory       # 快应用附属 —— 本固件不存在
+# safe      com.android.chrome              # 出厂自带 Chrome —— 本固件不存在
+safe        com.android.bips                # 系统打印（system，1.7 MiB）
+safe        com.android.printspooler        # system_ext，8.3 MiB
+safe        com.android.printservice.recommendation   # system，221 KiB
+safe        com.android.egg                 # 彩蛋（system，2.3 MiB）
+safe        com.android.dreams.basic        # 屏保（system，174 KiB）
+# safe      com.android.dreams.phototable   # 屏保（图片） —— 本固件不存在
+safe        com.android.stk                 # SIM 卡工具包（system，6.9 MiB）
+safe        com.android.cellbroadcastreceiver   # 小区广播（system_ext，18 MiB）
+# safe      com.android.bookmarkprovider    # 浏览器书签 —— 本固件不存在
 
 # ── 账号 / 云 / 推送：收益大但会断掉跨设备能力 ─────────────────────────────
 aggressive  com.xiaomi.account              # 小米账号（会连带断掉云服务/查找设备）
