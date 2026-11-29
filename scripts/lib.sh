@@ -192,6 +192,12 @@ extract_image() {
     *)
       die "不支持的镜像格式 '$fs'（$img）" ;;
   esac
+  # 解包是 root 做的（要保留 uid/gid），但之后的 find/du/python/rm 都按当前用户跑。
+  # 不把属主还回来，保留 0700 的目录连读都读不到：run #4 就死在 04 port 收尾的
+  # `rm -rf "$root"`（Permission denied → set -e 退出 1），连带 file_contexts 收集到 0 个。
+  if [ "$(id -u)" -ne 0 ]; then
+    as_root chown -R "$(id -u):$(id -g)" "$dest"
+  fi
 }
 
 mount_image() {
