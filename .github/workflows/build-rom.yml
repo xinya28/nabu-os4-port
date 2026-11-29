@@ -176,8 +176,16 @@ jobs:
           # 通常还带一层顶层 system/，所以这里摊平成 04 认的布局。
           fetch "$VNDK_URL" work/scratch/nabu_system.img
           fs="$(detect_fs work/scratch/nabu_system.img)"
-          echo "nabu system.img 格式：$fs"
-          extract_image work/scratch/nabu_system.img "$fs" work/nabu_fw
+          echo "nabu system.img 格式：$fs" >&2
+          if [ "$fs" = "sparse" ]; then
+            # fastboot 包里的分区镜像多半是 sparse，不展开的话 extract_image 直接拒绝
+            unsparse work/scratch/nabu_system.img work/scratch/nabu_system.raw.img
+            fs="$(detect_fs work/scratch/nabu_system.raw.img)"
+            echo "展开后格式：$fs" >&2
+            extract_image work/scratch/nabu_system.raw.img "$fs" work/nabu_fw
+          else
+            extract_image work/scratch/nabu_system.img "$fs" work/nabu_fw
+          fi
           mkdir -p work/nabu_vndk
           n=0
           for abi in lib64 lib; do

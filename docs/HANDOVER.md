@@ -46,7 +46,9 @@ nabu 原厂 `system.img` 里的 VNDK 库，补上就能全绿（注入链路已�
       -f vndk_image_url=<nabu system.img 直链>
    ```
    CI 会下载它、用 `fsck.erofs` 解包、把 `lib64|lib/vndk-*` 摊平成 `--vndk-from` 认的布局，
-   再交给 `04 port`。成功标志：`07 verify` 全绿（`out/package/` 里 `system.img`/`system_ext.img`
+   再交给 `04 port`。**只接受裸镜像或 sparse 镜像**（`erofs`/`ext4`/`f2fs`/`sparse`）——
+   给 fastboot 的 tgz 整包会报"不支持的镜像格式"，需要先解出里面的 `system.img`。
+   成功标志：`07 verify` 全绿（`out/package/` 里 `system.img`/`system_ext.img`
    + `product.img.part-*` + `MANIFEST.json` + `SHA256SUMS`）。
 2. `profile=minimal` 跑一次，对着 `debloat-report.txt` 校准 `debloat/packages.txt`
    （现在的清单是**按经验写的，没在真实固件上核对过**）。
@@ -123,6 +125,7 @@ docs/   PORTING KERNEL DEBLOAT CI FIRMWARE STATUS HANDOVER
 | 下载无停滞检测 | ✅ 已修（`--speed-limit` + 断点续传 + `--max-time`） |
 | workflow 块标量被顶格续行截断 | ✅ 已修（改 `--notes-file`；lint 加 YAML 解析检查） |
 | `vndk-33` 缺失（OS4 的 system 只带自己的 vndk） | ⚠️ 待办：用 `vndk_image_url` 注入 nabu 原厂库 |
+| `04 port` 注入 vndk 成功后仍报"缺 vndk" | ✅ 已修（注入后重算 `have_vndk`；之前即使注入成功也照样写阻塞项） |
 | `debloat/packages.txt` 未经真实固件校准 | ⚠️ 待办 |
 | `07 verify` 不深度校验被切分的 `product.img.part-*` | ⚠️ 已知（切分后不在 `*.img` 检查范围内，只靠 SHA256SUMS） |
 | 9 GB 下载速率不稳（4 分钟 ~ 1h43m） | ⚠️ 建议改用 Release 资产直链 |

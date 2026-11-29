@@ -158,8 +158,16 @@ for part in $PARTS; do
           as_root cp -a "$src" "$root/$abi/"
           log "[$part] 注入 $abi/vndk-$vndk_ver"
         done
+        # 注入后必须重算：不重算的话，搬运成功了也照样把"缺 vndk"写进阻塞项，
+        # 07 verify 会据此判红 —— 白跑一整轮。
+        for cand in "$root/lib64/vndk-$vndk_ver" "$root/system/lib64/vndk-$vndk_ver" \
+                    "$root/lib/vndk-$vndk_ver" "$root/system/lib/vndk-$vndk_ver"; do
+          [ -d "$cand" ] && have_vndk=1
+        done
       fi
-      if [ "$REQ_VNDK" = "1" ]; then
+      if [ "$have_vndk" = "1" ]; then
+        ok "[$part] vndk-$vndk_ver 已注入"
+      elif [ "$REQ_VNDK" = "1" ]; then
         add_problem "$part 声称 ro.vndk.version=$vndk_ver，但镜像里没有 vndk-$vndk_ver 目录；vendor 侧 HAL 很可能在 linker 阶段就起不来（用 --vndk-from 注入）"
       else
         add_warning "$part 缺少 vndk-$vndk_ver 目录（校验已关闭）"
