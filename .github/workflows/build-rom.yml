@@ -194,8 +194,7 @@ jobs:
               img="work/scratch/nabu_img/system.img"
               ;;
             *.tgz|*.tar.gz)
-              die "给的是 fastboot tgz 整包：里面的 super.img 需要 lpunpack 才能拆出 system；
-                  改用 OTA zip（内含 payload.bin），或自己解出 system.img 再传。"
+              die "给的是 fastboot tgz 整包：里面的 super.img 要 lpunpack 才能拆出 system；改用 OTA zip 或自己解出 system.img"
               ;;
             *)
               img="$src" ;;
@@ -230,9 +229,7 @@ jobs:
             done < <(find work/nabu_fw -type d -path "*/$abi/vndk-*" -print0)
           done
           if [ "$n" -eq 0 ]; then
-            die "没有找到 */lib64/vndk-* 或 */lib/vndk-* 目录（解出 $files 个文件）。
-      看上面两段诊断：文件数是 0 说明解包没产出；否则是这个包的布局不同，
-      需要按实际布局调整抽取规则。"
+            die "没有找到 */lib64/vndk-* 或 */lib/vndk-* 目录（解出 $files 个文件）；看上面的诊断段判断是解包没产出还是布局不同"
           fi
           echo "抽出 $n 个 vndk 目录：" >&2
           ls -d work/nabu_vndk/*/vndk-* >&2
