@@ -1,7 +1,8 @@
 # 交接文档（HANDOVER）
 
 > 写给**接管本项目的新会话**：假设你没有任何上文记忆，读完这一页就能接着干。
-> 最后更新：2026-11-29，对应 commit `a9bf2ba` 之后（含 02_unpack 的 grep/SIGPIPE 修复）。
+> 最后更新：2026-11-29，对应 commit `7852dfe`（含 02_unpack 的 grep/SIGPIPE 修复）；
+> 该 commit 的 `lint` run #13 全绿。
 
 ## 1. 一页速览
 
