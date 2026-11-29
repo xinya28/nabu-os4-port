@@ -212,6 +212,14 @@ jobs:
             echo "展开后格式：$fs" >&2
           fi
           extract_image "$img" "$fs" work/nabu_fw
+          # 诊断先行：run #11 在这里只拿到"没有 vndk-* 目录"，分不清是
+          # "解包没产出文件" 还是 "这个包的布局里就没有 vndk 目录"，白等一轮。
+          files="$(find work/nabu_fw -type f 2>/dev/null | wc -l)"
+          echo "解出文件数：$files" >&2
+          echo "树根前 30 项：" >&2
+          ls -1 work/nabu_fw 2>&1 | head -30 >&2 || true
+          echo "名字里带 vndk 的目录（任意深度，前 20 个）：" >&2
+          find work/nabu_fw -maxdepth 6 -type d -name '*vndk*' 2>/dev/null | head -20 >&2 || true
           mkdir -p work/nabu_vndk
           n=0
           for abi in lib64 lib; do
@@ -221,7 +229,11 @@ jobs:
               n=$((n + 1))
             done < <(find work/nabu_fw -type d -path "*/$abi/vndk-*" -print0)
           done
-          [ "$n" -gt 0 ] || die "拿到的是 Android 13 / VNDK 33 的 nabu system 吗？里面没有 vndk-* 目录。"
+          if [ "$n" -eq 0 ]; then
+            die "没有找到 */lib64/vndk-* 或 */lib/vndk-* 目录（解出 $files 个文件）。
+      看上面两段诊断：文件数是 0 说明解包没产出；否则是这个包的布局不同，
+      需要按实际布局调整抽取规则。"
+          fi
           echo "抽出 $n 个 vndk 目录：" >&2
           ls -d work/nabu_vndk/*/vndk-* >&2
           echo "dir=work/nabu_vndk" >> "$GITHUB_OUTPUT"
