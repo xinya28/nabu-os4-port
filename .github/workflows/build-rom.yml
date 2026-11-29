@@ -36,6 +36,11 @@ on:
         required: false
         default: ""
         type: string
+      vndk_image_url:
+        description: "nabu 原厂 system.img 直链（非空则抽出 vndk-* 库注入 04 的 --vndk-from）"
+        required: false
+        default: ""
+        type: string
       debloat_profile:
         description: "精简档位"
         required: true
@@ -159,11 +164,42 @@ jobs:
       - name: 03 debloat
         run: bash scripts/03_debloat.sh --profile "${{ inputs.debloat_profile }}"
 
+      - name: 取 nabu 的 vndk 库
+        id: vndk
+        if: ${{ inputs.vndk_image_url != '' }}
+        env:
+          VNDK_URL: ${{ inputs.vndk_image_url }}
+        run: |
+          set -euo pipefail
+          source scripts/lib.sh
+          # 04 的 --vndk-from 期望 "<dir>/lib64/vndk-<ver>"，而 system.img 解出来
+          # 通常还带一层顶层 system/，所以这里摊平成 04 认的布局。
+          fetch "$VNDK_URL" work/scratch/nabu_system.img
+          fs="$(detect_fs work/scratch/nabu_system.img)"
+          echo "nabu system.img 格式：$fs"
+          extract_image work/scratch/nabu_system.img "$fs" work/nabu_fw
+          mkdir -p work/nabu_vndk
+          n=0
+          for abi in lib64 lib; do
+            while IFS= read -r -d '' d; do
+              mkdir -p "work/nabu_vndk/$abi"
+              cp -a "$d" "work/nabu_vndk/$abi/"
+              n=$((n + 1))
+            done < <(find work/nabu_fw -type d -path "*/$abi/vndk-*" -print0)
+          done
+          [ "$n" -gt 0 ] || { echo "nabu system.img 里没有 vndk-* 目录，检查 vndk_image_url" >&2; exit 1; }
+          echo "抽出 $n 个 vndk 目录：" >&2
+          ls -d work/nabu_vndk/*/vndk-* >&2
+          echo "dir=work/nabu_vndk" >> "$GITHUB_OUTPUT"
+
       - name: 04 port
+        env:
+          VNDK_FROM: ${{ steps.vndk.outputs.dir }}
         run: |
           set -euo pipefail
           args=()
           [ "${{ inputs.strict }}" = "true" ] && args+=(--strict)
+          [ -n "${VNDK_FROM:-}" ] && args+=(--vndk-from "$VNDK_FROM")
           bash scripts/04_port.sh "${args[@]}"
 
       - name: 05 kernel
