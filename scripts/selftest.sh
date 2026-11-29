@@ -126,10 +126,30 @@ if have mkfs.erofs && have dump.erofs; then
   mkdir -p "$TMP/root/app/Foo" "$TMP/root/etc"
   printf 'x' > "$TMP/root/app/Foo/Foo.apk"
   printf 'ro.a=b\n' > "$TMP/root/build.prop"
+  # 放一个几 MB 的可压缩文件：太小的树 mkfs.erofs 可能根本不产生压缩数据块，
+  # 那样"压缩镜像应判 true"这条用例会误报。
+  head -c 3000000 /dev/zero | tr '\0' 'a' > "$TMP/root/app/Foo/big.txt"
   if as_root mkfs.erofs -b 4096 --mount-point=/ "$TMP/test.img" "$TMP/root" >/dev/null 2>&1 \
      || mkfs.erofs -b 4096 --mount-point=/ "$TMP/test.img" "$TMP/root" >/dev/null 2>&1; then
     check grep -qx erofs <<<"$(detect_fs "$TMP/test.img")"
     check dump.erofs -S "$TMP/test.img"
+    # 压缩判定必须看 superblock：不压缩的镜像要判 false
+    if erofs_is_compressed "$TMP/test.img"; then
+      FAILED=$((FAILED + 1)); warn "不压缩的镜像被判成压缩了"
+    else
+      ok "未压缩镜像判定正确"
+    fi
+    # 压缩建一次，要判 true（run #14 的 product 就是因为判错而膨胀了 500 MiB）
+    if as_root mkfs.erofs -b 4096 --mount-point=/ -zlz4hc,1 "$TMP/z.img" "$TMP/root" >/dev/null 2>&1 \
+       || mkfs.erofs -b 4096 --mount-point=/ -zlz4hc,1 "$TMP/z.img" "$TMP/root" >/dev/null 2>&1; then
+      if erofs_is_compressed "$TMP/z.img"; then
+        ok "压缩镜像判定正确"
+      else
+        FAILED=$((FAILED + 1)); warn "压缩镜像没被判成压缩（erofs_is_compressed 的 superblock 偏移可能写错了）"
+      fi
+    else
+      warn "压缩建镜像失败，跳过该项"
+    fi
   else
     warn "mkfs.erofs 跑不起来，跳过（本机缺 erofs-utils？）"
   fi

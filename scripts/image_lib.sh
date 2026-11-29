@@ -64,24 +64,28 @@ mount_point_for() {
   if [ -d "$root/$part" ]; then printf '/\n'; else printf '/%s\n' "$part"; fi
 }
 
-# erofs_original_params <img> <extract_root> → 输出 "<block_size> <compression_or_empty>"
+# erofs_is_compressed <img> —— 从 superblock 的 feature_incompat 判断原镜像是否压缩过
 #
-# 压缩判定不能靠 dump.erofs 的文案：erofs-utils 各版本输出不一致，run #5 里
-# 按 'compressed' 匹配从来没命中，于是三个分区全部按"不压缩"重打包
-# （system 933MiB→1.4GiB、product 5.6GiB→6.9GiB，product 会塞不进动态分区）。
-# 改成看尺寸关系：解包后的表观大小明显大于原镜像，说明原镜像是压缩过的。
+# 判压缩不能靠 dump.erofs 的文案（各版本输出不一致，run #5 里按 'compressed'
+# 匹配从未命中），也不能靠"解包表观大小 vs 镜像大小"——后者在删过东西之后会翻车：
+# run #14 把 product 删掉 821 MiB 后树变小了，判决就变成"不压缩"，
+# 重打包反而从 5.6 GiB 涨到 6.1 GiB。
+# superblock 在偏移 1024，feature_incompat 在结构内偏移 80 → 文件偏移 1104（小端 u32）：
+#   bit0 = LZ4_0PADDING，bit1 = COMPR_CFGS（有压缩配置）。
+erofs_is_compressed() {
+  local img="$1" incompat
+  incompat="$(od -An -tu4 -j1104 -N4 "$img" 2>/dev/null | tr -d ' ' || true)"
+  [ -n "${incompat:-}" ] || return 1
+  [ $(( incompat & 3 )) -ne 0 ]
+}
+
+# erofs_original_params <img> → 输出 "<block_size> <compression_or_empty>"
 erofs_original_params() {
-  local img="$1" root="$2" stat_out bs apparent orig
+  local img="$1" stat_out bs comp=""
   stat_out="$(dump.erofs -s "$img" 2>/dev/null || true)"
   bs="$(grep -oiE 'block size[: ]+[0-9]+' <<<"$stat_out" | grep -oE '[0-9]+' | head -1 || true)"
   [ -n "${bs:-}" ] || bs=4096
-  apparent="$(du -sb --apparent-size "$root" 2>/dev/null | cut -f1 || true)"
-  orig="$(bytes_of "$img")"
-  if [ -n "${apparent:-}" ] && [ "$((orig * 100))" -lt "$((apparent * 85))" ]; then
-    comp="-zlz4hc,10"
-  else
-    comp=""
-  fi
+  erofs_is_compressed "$img" && comp="-zlz4hc,10"
   printf '%s %s\n' "$bs" "$comp"
 }
 
@@ -89,7 +93,7 @@ repack_erofs() {
   local root="$1" orig="$2" dest="$3" part="${4:-system}"
   local ctx bs comp mp args=()
   ctx="$(merged_contexts)"
-  read -r bs comp <<<"$(erofs_original_params "$orig" "$root")"
+  read -r bs comp <<<"$(erofs_original_params "$orig")"
   mp="$(mount_point_for "$root" "$part")"
 
   args=(-b "$bs" --mount-point="$mp" -T 1230768000)
